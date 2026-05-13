@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: hiteens-postgres-dev
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${APP_TIMEZONE:-Asia/Seoul}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+    networks:
+      - hiteens-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: hiteens-redis-dev
+    ports:
+      - "${REDIS_PORT}:6379"
+    volumes:
+      - redis-dev-data:/data
+    networks:
+      - hiteens-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: gradle:8.10.2-jdk17
+    container_name: hiteens-app-dev
+    working_dir: /app-build
+    volumes:
+      - ..:/workspace:ro
+      - app-build-src:/app-build
+      - gradle-dev-cache:/home/gradle/.gradle
+    command: ["sh", "-c", "cp -a /workspace/src /workspace/gradle /workspace/build.gradle /workspace/settings.gradle /workspace/gradlew /app-build/ && chmod +x /app-build/gradlew && ./gradlew bootRun --no-daemon"]
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_ACTIVE_PROFILES:-dev,ddl-update}
+      TZ: ${APP_TIMEZONE}
+      JAVA_TOOL_OPTIONS: -Duser.timezone=${APP_TIMEZONE}
+
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/${DB_NAME}}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+
+      SPRING_REDIS_HOST: ${SPRING_REDIS_HOST:-redis}
+      SPRING_REDIS_PORT: ${SPRING_REDIS_PORT:-6379}
+
+      JWT_SECRET: ${JWT_SECRET}
+
+      MAIL_HOST: ${MAIL_HOST}
+      MAIL_PORT: ${MAIL_PORT}
+      MAIL_USERNAME: ${MAIL_USERNAME}
+      MAIL_PASSWORD: ${MAIL_PASSWORD}
+
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+
+    ports:
+      - "${APP_PORT}:8080"
+
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+
+    networks:
+      - hiteens-network
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+networks:
+  hiteens-network:
+    driver: bridge
+
+volumes:
+  postgres-dev-data:
+  redis-dev-data:
+  gradle-dev-cache:
+  app-build-src:
